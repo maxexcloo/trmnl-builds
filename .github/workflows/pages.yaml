@@ -7,7 +7,8 @@ on:
     branches:
       - main
     paths:
-      - .github/scripts/firmware.py
+      - .github/scripts/catalogue.py
+      - .github/scripts/github_releases.py
       - .github/workflows/pages.yaml
       - site/**
 
@@ -35,7 +36,7 @@ jobs:
           persist-credentials: false
           ref: main
       - name: Generate Catalogue
-        run: python3 .github/scripts/firmware.py catalogue
+        run: python3 .github/scripts/catalogue.py
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Configure Pages
