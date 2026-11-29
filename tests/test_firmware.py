@@ -127,24 +127,27 @@ class FirmwareTests(unittest.TestCase):
             {"prerelease": False, "published_at": f"2026-10-0{i}", "tag_name": f"v{i}"}
             for i in range(1, 5)
         ]
-        for tag, owned, expected, latest in [
-            ("", [], "v4", "true"),
-            ("", [{"tag_name": "v1"}], "v4", "true"),
-            ("", [{"tag_name": "v4"}], "", "false"),
-            ("v2", [{"tag_name": "v4"}], "v2", "false"),
-            ("v4", [{"tag_name": "v4"}], "v4", "true"),
+        for tag, published, expected, latest in [
+            ("", False, "v4", "true"),
+            ("", True, "", "false"),
+            ("v2", True, "v2", "false"),
+            ("v4", True, "v4", "true"),
         ]:
             with (
-                self.subTest(tag=tag, owned=owned),
+                self.subTest(tag=tag, published=published),
                 patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
+                patch.object(firmware, "releases", return_value=upstream) as releases,
                 patch.object(
-                    firmware,
-                    "releases",
-                    side_effect=[upstream] if tag else [upstream, owned],
-                ),
+                    firmware, "release_exists", return_value=published
+                ) as exists,
                 patch.object(firmware, "output") as output,
             ):
                 firmware.plan(tag)
+                releases.assert_called_once_with(firmware.UPSTREAM)
+                if tag:
+                    exists.assert_not_called()
+                else:
+                    exists.assert_called_once_with("owner/builds", "v4")
                 self.assertEqual(
                     output.call_args_list,
                     [
@@ -156,6 +159,27 @@ class FirmwareTests(unittest.TestCase):
                         call("repository", firmware.UPSTREAM),
                         call("tag", expected),
                     ],
+                )
+
+    def test_release_lookup_distinguishes_missing_from_api_errors(self):
+        for status, code, expected in [(200, 0, True), (404, 1, False), (403, 1, None)]:
+            with (
+                self.subTest(status=status),
+                patch.object(firmware.subprocess, "run") as request,
+            ):
+                request.return_value = firmware.subprocess.CompletedProcess(
+                    [], code, stdout=f"HTTP/2.0 {status} Status\n", stderr=""
+                )
+                if expected is None:
+                    with self.assertRaisesRegex(RuntimeError, "403"):
+                        firmware.release_exists("owner/builds", "release/v1")
+                else:
+                    self.assertEqual(
+                        firmware.release_exists("owner/builds", "release/v1"), expected
+                    )
+                self.assertEqual(
+                    request.call_args.args[0][-1],
+                    "repos/owner/builds/releases/tags/release%2Fv1",
                 )
 
     def test_catalogue_skips_missing_release_assets(self):
