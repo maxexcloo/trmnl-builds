@@ -1,19 +1,19 @@
 import contextlib
 import hashlib
-import importlib.util
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import call, patch
 
-spec = importlib.util.spec_from_file_location(
-    "firmware", Path(__file__).parents[1] / ".github/scripts/firmware.py"
-)
-firmware = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(firmware)
+sys.path.insert(0, str(Path(__file__).parents[1] / ".github/scripts"))
+
+import catalogue
+import firmware
 
 
 class FirmwareTests(unittest.TestCase):
@@ -215,11 +215,11 @@ class FirmwareTests(unittest.TestCase):
             contextlib.chdir(directory),
             contextlib.redirect_stdout(io.StringIO()) as stdout,
             patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
-            patch.object(firmware, "releases", return_value=[release]),
-            patch.object(firmware, "run", return_value=json.dumps(manifest)),
+            patch.object(catalogue, "releases", return_value=[release]),
+            patch.object(catalogue, "run", return_value=json.dumps(manifest)),
         ):
             Path("site").mkdir()
-            firmware.catalogue()
+            catalogue.main()
             result = json.loads(Path("site/catalogue.json").read_text())[0]["targets"][
                 0
             ]
@@ -234,27 +234,41 @@ class FirmwareTests(unittest.TestCase):
         budget = 750 * 1024 * 1024
         newest, newest_release = self._downloadable_release("v2", binary)
         older, older_release = self._downloadable_release("v1", binary)
+        second, second_release = self._downloadable_release("v2", binary, "second")
+        newest["targets"].extend(second["targets"])
+        newest_release["assets"].append(second_release["assets"][0])
         newest["published_at"] = "2026-10-02"
-        newest["targets"][0]["flash"]["size"] = budget
+        newest["targets"][0]["flash"]["size"] = budget - len(binary)
+
+        def run_command(*args):
+            if args[1] == "api":
+                return json.dumps(older if args[2] == "api/v1/manifest" else newest)
+            destination = Path(args[args.index("--dir") + 1])
+            for flag, value in pairwise(args):
+                if flag == "--pattern":
+                    (destination / value).write_bytes(binary)
+            return ""
 
         with (
             tempfile.TemporaryDirectory() as directory,
             contextlib.chdir(directory),
             patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
             patch.object(
-                firmware, "releases", return_value=[older_release, newest_release]
+                catalogue, "releases", return_value=[older_release, newest_release]
             ),
-            patch.object(
-                firmware,
-                "run",
-                side_effect=[json.dumps(older), json.dumps(newest), ""],
-            ) as run,
+            patch.object(catalogue, "run", side_effect=run_command) as run,
         ):
             Path("site").mkdir()
-            firmware.catalogue()
+            catalogue.main()
             entries = json.loads(Path("site/catalogue.json").read_text())
             self.assertEqual([entry["tag"] for entry in entries], ["v2", "v1"])
-            self.assertIn("path", entries[0]["targets"][0]["flash"])
+            self.assertEqual(
+                [result["flash"]["path"] for result in entries[0]["targets"]],
+                [
+                    "firmware/v2/hardware-full-flash.bin",
+                    "firmware/v2/second-full-flash.bin",
+                ],
+            )
             fallback = entries[1]["targets"][0]
             self.assertNotIn("path", fallback["flash"])
             self.assertEqual(
@@ -264,18 +278,31 @@ class FirmwareTests(unittest.TestCase):
                 fallback["files"][0]["sha256"], hashlib.sha256(binary).hexdigest()
             )
             self.assertFalse(Path("site/firmware/v1").exists())
+            downloads = [
+                request.args
+                for request in run.call_args_list
+                if request.args[1] == "release"
+            ]
+            self.assertEqual(len(downloads), 1)
+            self.assertEqual(downloads[0][:4], ("gh", "release", "download", "v2"))
             self.assertEqual(
-                run.call_args.args[:4], ("gh", "release", "download", "v2")
+                downloads[0][-4:],
+                (
+                    "--pattern",
+                    "hardware-full-flash.bin",
+                    "--pattern",
+                    "second-full-flash.bin",
+                ),
             )
 
-    def _downloadable_release(self, tag, binary):
-        name = "hardware-full-flash.bin"
+    def _downloadable_release(self, tag, binary, target="hardware"):
+        name = f"{target}-full-flash.bin"
         manifest = {
             "published_at": "2026-10-01",
             "tag": tag,
             "targets": [
                 {
-                    "target": "hardware",
+                    "target": target,
                     "files": [
                         {"name": name, "sha256": hashlib.sha256(binary).hexdigest()}
                     ],
@@ -294,7 +321,7 @@ class FirmwareTests(unittest.TestCase):
                 {
                     "name": "manifest.json",
                     "browser_download_url": f"https://example.com/{tag}/manifest.json",
-                    "url": "api/manifest",
+                    "url": f"api/{tag}/manifest",
                     "updated_at": "2026-10-02",
                 },
             ],
