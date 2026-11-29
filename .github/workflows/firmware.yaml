@@ -113,13 +113,13 @@ jobs:
         run: uv sync --locked
       - id: build
         name: Build Firmware
-        run: uv run pio run -e "$TARGET"
+        run: uv run --no-sync pio run -e "$TARGET"
         working-directory: upstream
         env:
           TARGET: ${{ matrix.target }}
       - if: always()
         name: Collect Result
-        run: uv run python .github/scripts/firmware.py pack "$TARGET" "$OUTCOME" "$NAME"
+        run: uv run --no-sync python .github/scripts/firmware.py pack "$TARGET" "$OUTCOME" "$NAME"
         env:
           NAME: ${{ matrix.name }}
           OUTCOME: ${{ steps.build.outcome }}

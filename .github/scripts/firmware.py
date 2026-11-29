@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 from github_releases import releases
@@ -146,6 +147,25 @@ def pack(target, outcome, name):
     )
 
 
+def release_exists(repo, tag):
+    endpoint = f"repos/{repo}/releases/tags/{urllib.parse.quote(tag, safe='')}"
+    response = subprocess.run(
+        ("gh", "api", "--include", "--silent", endpoint),
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    if response.returncode == 0:
+        return True
+    status = response.stdout.partition("\n")[0]
+    if status.split(maxsplit=2)[1:2] == ["404"]:
+        return False
+    detail = (
+        response.stderr.strip() or status or f"gh exited with {response.returncode}"
+    )
+    raise RuntimeError(f"Could not check release {tag!r}: {detail}")
+
+
 def plan(tag=""):
     upstream = [release for release in releases(UPSTREAM) if not release["prerelease"]]
     upstream.sort(key=lambda release: release["published_at"])
@@ -156,9 +176,8 @@ def plan(tag=""):
         selected = matches[0]
     else:
         selected = upstream[-1] if upstream else None
-        if selected and any(
-            release["tag_name"] == selected["tag_name"]
-            for release in releases(os.environ["GITHUB_REPOSITORY"])
+        if selected and release_exists(
+            os.environ["GITHUB_REPOSITORY"], selected["tag_name"]
         ):
             selected = None
     tag = selected["tag_name"] if selected else ""
