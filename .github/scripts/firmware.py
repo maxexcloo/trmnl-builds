@@ -9,7 +9,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from github_releases import releases
+from github_releases import releases, run
 
 PATCHES = Path(__file__).resolve().parents[2] / "patches"
 UPSTREAM = "usetrmnl/trmnl-firmware"
@@ -94,6 +94,49 @@ def manifest(tag, sha, published_at, builds):
 def output(name, value):
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
         stream.write(f"{name}={value}\n")
+
+
+def publish_manifest(tag):
+    assets = set(
+        run(
+            "gh",
+            "release",
+            "view",
+            "--json",
+            "assets",
+            "--jq",
+            ".assets[].name",
+            "--",
+            tag,
+        ).splitlines()
+    )
+    if "manifest.json" in assets:
+        previous = json.loads(
+            run(
+                "gh",
+                "release",
+                "download",
+                "--pattern",
+                "manifest.json",
+                "-O",
+                "-",
+                "--",
+                tag,
+            )
+        )
+        current = json.loads(Path("manifest.json").read_text())
+        old_binaries, new_binaries = (
+            {
+                item["name"]
+                for result in release["targets"]
+                for item in result["files"]
+                if item["name"].endswith(".bin")
+            }
+            for release in (previous, current)
+        )
+        for name in sorted((old_binaries - new_binaries) & assets):
+            run("gh", "release", "delete-asset", "--yes", "--", tag, name)
+    run("gh", "release", "upload", "--clobber", "--", tag, "manifest.json")
 
 
 def pack(target, outcome, name):
