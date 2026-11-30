@@ -295,6 +295,26 @@ class FirmwareTests(unittest.TestCase):
                 ),
             )
 
+    def test_catalogue_rejects_download_with_wrong_checksum(self):
+        manifest, release = self._downloadable_release("v1", b"right")
+
+        def run_command(*args):
+            if args[1] == "api":
+                return json.dumps(manifest)
+            destination = Path(args[args.index("--dir") + 1])
+            (destination / "hardware-full-flash.bin").write_bytes(b"wrong")
+            return ""
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            contextlib.chdir(directory),
+            patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
+            patch.object(catalogue, "releases", return_value=[release]),
+            patch.object(catalogue, "run", side_effect=run_command),
+            self.assertRaisesRegex(ValueError, "SHA-256 mismatch"),
+        ):
+            catalogue.main()
+
     def _downloadable_release(self, tag, binary, target="hardware"):
         name = f"{target}-full-flash.bin"
         manifest = {
