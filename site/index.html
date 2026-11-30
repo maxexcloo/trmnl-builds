@@ -175,8 +175,12 @@
       SHA-256 checksums. Firmware is licensed under GPL-3.0.
     </footer>
     <script type="module">
-      // renovate: datasource=npm depName=esp-web-tools
-      import "https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js";
+      const installerReady =
+        // renovate: datasource=npm depName=esp-web-tools
+        import("https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js").then(
+          () => true,
+          () => false,
+        );
       const body = document.querySelector("tbody");
       const release = document.querySelector("#release");
       const source = document.querySelector("#source");
@@ -223,12 +227,20 @@
         button.setAttribute("manifest", url);
         return button;
       }
-      function flashing(cell, item, result) {
+      async function flashing(cell, item, result) {
         if (!result.flash) {
           cell.textContent =
             result.status === "success" ? "No supported full-flash image" : "Build unavailable";
           return;
         }
+        cell.textContent = "Loading USB flashing…";
+        const ready = await installerReady;
+        if (!cell.isConnected) return;
+        if (!ready) {
+          cell.textContent = "USB flashing could not load. Download the image instead.";
+          return;
+        }
+        cell.textContent = "";
         if (result.flash.path) {
           cell.append(installer(item, result, new URL(result.flash.path, location.href).href));
           return;
