@@ -180,7 +180,11 @@ jobs:
             upstream-source.tar.gz
             results/*/*.bin
             results/*/*-source.tar.gz
-            manifest.json
+      - name: Publish Release Manifest
+        run: python3 .github/scripts/firmware.py publish_manifest "$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.discover.outputs.tag }}
 
   pages:
     if: ${{ !cancelled() && needs.publish.result == 'success' }}

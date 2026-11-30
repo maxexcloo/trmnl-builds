@@ -161,6 +161,48 @@ class FirmwareTests(unittest.TestCase):
                     ],
                 )
 
+    def test_publish_manifest_prunes_only_previously_declared_binaries(self):
+        previous = {
+            "targets": [
+                {
+                    "files": [
+                        {"name": "kept.bin"},
+                        {"name": "obsolete.bin"},
+                        {"name": "already-removed.bin"},
+                    ]
+                }
+            ]
+        }
+        current = {"targets": [{"files": [{"name": "kept.bin"}]}]}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            contextlib.chdir(directory),
+            patch.object(
+                firmware,
+                "run",
+                side_effect=[
+                    "manifest.json\nkept.bin\nobsolete.bin\nother.bin",
+                    json.dumps(previous),
+                    "",
+                    "",
+                ],
+            ) as run,
+        ):
+            Path("manifest.json").write_text(json.dumps(current))
+            firmware.publish_manifest("v1")
+
+        self.assertEqual(
+            run.call_args_list[2:],
+            [
+                call(
+                    "gh", "release", "delete-asset", "--yes", "--", "v1", "obsolete.bin"
+                ),
+                call(
+                    "gh", "release", "upload", "--clobber", "--", "v1", "manifest.json"
+                ),
+            ],
+        )
+
     def test_release_lookup_distinguishes_missing_from_api_errors(self):
         for status, code, expected in [(200, 0, True), (404, 1, False), (403, 1, None)]:
             with (
