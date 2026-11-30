@@ -1,5 +1,6 @@
 """Generate the Pages catalogue and download full-flash images within its budget."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -47,12 +48,19 @@ def main():
             if not flash or flash["size"] > remaining:
                 continue
             remaining -= flash["size"]
-            selected.append(flash)
+            digest = next(
+                item["sha256"]
+                for item in result["files"]
+                if item["name"] == flash["file"]
+            )
+            selected.append((flash, digest))
         if not selected:
             continue
         directory = Path("site/firmware") / entry["tag"]
         directory.mkdir(parents=True, exist_ok=True)
-        patterns = [arg for flash in selected for arg in ("--pattern", flash["file"])]
+        patterns = [
+            arg for flash, _ in selected for arg in ("--pattern", flash["file"])
+        ]
         run(
             "gh",
             "release",
@@ -64,12 +72,11 @@ def main():
             repo,
             *patterns,
         )
-        for flash in selected:
+        for flash, digest in selected:
             path = directory / flash["file"]
-            if not path.is_file():
-                raise FileNotFoundError(
-                    f"Release {entry['tag']} is missing {flash['file']}"
-                )
+            with path.open("rb") as image:
+                if hashlib.file_digest(image, "sha256").hexdigest() != digest:
+                    raise ValueError(f"SHA-256 mismatch for {entry['tag']}/{path.name}")
             flash["path"] = str(path.relative_to("site"))
     Path("site/catalogue.json").write_text(json.dumps(entries, indent=2) + "\n")
 
