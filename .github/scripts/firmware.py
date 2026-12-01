@@ -161,25 +161,25 @@ def pack(target, outcome, name):
                     {"name": filename, "sha256": hashlib.sha256(data).hexdigest()}
                 )
                 # ESP image headers identify the chip, independent of target names.
-                # Upstream merged images start with the bootloader at offset zero.
-                if kind == "full-flash" and len(data) >= 24 and data[0] == 0xE9:
+                # Upstream merged images start at offset zero, so each chip's
+                # bootloader sits at its own flash offset.
+                if kind == "full-flash":
                     from esptool.targets import CHIP_DEFS
 
-                    chip_id = int.from_bytes(data[12:14], "little")
-                    chip = next(
-                        (
-                            definition.CHIP_NAME
-                            for definition in CHIP_DEFS.values()
-                            if getattr(definition, "IMAGE_CHIP_ID", None) == chip_id
-                        ),
-                        None,
-                    )
-                    if chip:
-                        flash = {
-                            "chipFamily": chip,
-                            "file": filename,
-                            "size": len(data),
-                        }
+                    for chip in sorted(
+                        CHIP_DEFS.values(),
+                        key=lambda chip: chip.BOOTLOADER_FLASH_OFFSET,
+                    ):
+                        header = data[chip.BOOTLOADER_FLASH_OFFSET :][:14]
+                        if header[:1] == b"\xe9" and int.from_bytes(
+                            header[12:], "little"
+                        ) == getattr(chip, "IMAGE_CHIP_ID", None):
+                            flash = {
+                                "chipFamily": chip.CHIP_NAME,
+                                "file": filename,
+                                "size": len(data),
+                            }
+                            break
     (destination / "result.json").write_text(
         json.dumps(
             {
