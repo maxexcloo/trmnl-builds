@@ -122,6 +122,30 @@ class FirmwareTests(unittest.TestCase):
                 },
             )
 
+    def test_pack_finds_bootloader_at_each_chip_offset(self):
+        # 24-byte image headers: magic byte, then the chip ID at byte 12.
+        for padding, chip_id, expected in [
+            (0, 9, "ESP32-S3"),
+            (0x2000, 23, "ESP32-C5"),
+            (0, 999, None),
+        ]:
+            header = b"\xe9" + bytes(11) + chip_id.to_bytes(2, "little") + bytes(10)
+            image = b"\xff" * padding + header
+            with (
+                self.subTest(expected=expected),
+                tempfile.TemporaryDirectory() as directory,
+                contextlib.chdir(directory),
+            ):
+                build = Path("upstream/.pio/build/hardware")
+                build.mkdir(parents=True)
+                (build / "firmware.bin").write_bytes(b"application")
+                (build / "merged_firmware.bin").write_bytes(image)
+                firmware.pack("hardware", "success", "hardware")
+                flash = json.loads(Path("results/hardware/result.json").read_text())[
+                    "flash"
+                ]
+                self.assertEqual(flash and flash["chipFamily"], expected)
+
     def test_plan_selects_release_and_latest_marker(self):
         upstream = [
             {"prerelease": False, "published_at": f"2026-10-0{i}", "tag_name": f"v{i}"}
