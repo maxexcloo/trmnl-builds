@@ -8,8 +8,8 @@
   reason above the diff. Bump patch-embedded platforms by hand: newer
   pioarduino platforms need PlatformIO Core 6.2.0, which upstream's older
   platforms cannot use.
-- Poll only the newest stable release; do not automatically backfill older releases.
-  Rebuilds of older releases must not change the Latest release.
+- Poll only the newest stable release; do not automatically backfill older
+  releases. Rebuilds of older releases must not change the Latest release.
 - Always build unchanged upstream targets. Discover separate patched variants
   from patch directories; failures must not block original builds. Publish the
   exact source archive for each variant. Do not fetch patches at build time.
