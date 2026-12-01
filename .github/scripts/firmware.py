@@ -1,4 +1,4 @@
-"""Discover upstream firmware, publish build results,."""
+"""Discover upstream firmware and publish build results."""
 
 import hashlib
 import json
