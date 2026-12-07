@@ -12,4 +12,4 @@ depends = [
 ]
 
 [tasks."check:site"]
-run = "sed -n '/<script type=\"module\">/,/<\\/script>/{//!p}' site/index.html | node --check --input-type=module"
+run = "sed -n '/<script type=\"module\">/,/<\\/script>/{//!p;}' site/index.html | node --check --input-type=module"
