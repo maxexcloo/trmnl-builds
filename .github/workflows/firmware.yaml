@@ -1,5 +1,5 @@
 name: Firmware
-run-name: Firmware · ${{ inputs.tag || 'New Releases' }}
+run-name: Firmware · ${{ inputs.tag || 'Newest Release' }}
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published upstream release tag (blank checks for new releases)
+        description: Published upstream release tag (blank checks the newest release)
         type: string
 
 permissions:
