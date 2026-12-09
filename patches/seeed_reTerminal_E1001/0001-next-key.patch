@@ -1,0 +1,16 @@
+Wake on the right white key (GPIO4) as well as the green button. Firmware reads
+only the green button, so the white key wake runs as a short press and fetches
+the next screen.
+
+--- a/src/sleep_session.cpp
++++ b/src/sleep_session.cpp
+@@ -118,7 +118,8 @@ static void enterSleep(bool keep_timer) {
+ #ifdef BOARD_TRMNL_X
+   esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_INTERRUPT, 0);
+ #else
+-  esp_sleep_enable_ext0_wakeup((gpio_num_t)pDevice->interrupt_pin, 0);
++  // The right white key (GPIO4) wakes like the green button, showing the next screen
++  esp_sleep_enable_ext1_wakeup((1ULL << pDevice->interrupt_pin) | (1ULL << GPIO_NUM_4), ESP_EXT1_WAKEUP_ANY_LOW);
+ #endif
+ #else
+ #error "Unsupported ESP32 target for GPIO wakeup configuration"
