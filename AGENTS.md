@@ -21,3 +21,5 @@
 ## Verification
 
 - Run `mise run check`.
+- Never build firmware locally. Verify builds with the Firmware workflow; a
+  dispatch from a branch builds without publishing.
