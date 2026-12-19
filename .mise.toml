@@ -1,15 +1,6 @@
 # Development
 [tasks.check]
-depends = [
-  "check:actions",
-  "check:mise",
-  "check:oxfmt",
-  "check:python",
-  "check:site",
-  "check:updates",
-  "check:whitespace",
-  "test:python",
-]
+depends = ["check:base", "check:python", "check:site", "test:python"]
 
 [tasks."check:site"]
 run = "sed -n '/<script type=\"module\">/,/<\\/script>/{//!p;}' site/index.html | node --check --input-type=module"

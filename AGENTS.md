@@ -1,25 +1,16 @@
 # AGENTS.md
 
-## Structure
+## Invariants
 
-- Discover targets from each upstream release; generate the catalogue from build
-  results. Do not maintain target or release lists. Keep reviewed patches in
-  `patches/<upstream-target>/*.patch`, applied in filename order, with the
-  reason above the diff. Bump patch-embedded platforms by hand: newer
-  pioarduino platforms need PlatformIO Core 6.2.0, which upstream's older
-  platforms cannot use.
-- Poll only the newest stable release; do not automatically backfill older
-  releases. Rebuilds of older releases must not change the Latest release.
-- Always build unchanged upstream targets. Discover separate patched variants
-  from patch directories; failures must not block original builds. Publish the
-  exact source archive for each variant. Do not fetch patches at build time.
-- Keep firmware execution in read-only jobs and publishing in a separate job.
-- Keep the Pages app build-free in `site/index.html`, importing the pinned ESP
-  Web Tools release from unpkg.
-- Preserve upstream build flags, flash layouts and licences.
+- Discover targets and releases dynamically; do not maintain static target or release lists.
+- Poll only the newest stable upstream release (no automatic backfill); rebuilding older tags must not change `Latest`.
+- Always build unchanged upstream targets alongside patched variants (`patches/<target>/*.patch`, rationale above the diff) so patch failures never block upstream builds, and publish each variant's exact prepared source archive (GPL-3.0).
+- Bump patch-embedded pioarduino platform URLs by hand: newer versions require PlatformIO Core 6.2.0, which breaks upstream's older platforms (`pyproject.toml` pins `platformio!=6.2.0`).
+- Keep firmware builds in read-only jobs and publishing in a separate job: upstream PlatformIO builds execute untrusted code.
+- Keep the Pages app build-free in `site/index.html`, loading ESP Web Tools from unpkg.
+- `catalogue.json` (`tag`, `targets[].status`, `files[].name`/`sha256`/`url`) and `<target>-application.bin` naming are consumed externally by LaraPaper (`maxexcloo/images`).
 
 ## Verification
 
 - Run `mise run check`.
-- Verify builds with the Firmware workflow; a dispatch from a branch builds
-  without publishing.
+- Verify firmware builds with the `Firmware` workflow; a dispatch from a branch builds without publishing.
