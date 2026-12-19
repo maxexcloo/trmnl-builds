@@ -171,9 +171,12 @@ def pack(target, outcome, name):
                         key=lambda chip: chip.BOOTLOADER_FLASH_OFFSET,
                     ):
                         header = data[chip.BOOTLOADER_FLASH_OFFSET :][:14]
-                        if header[:1] == b"\xe9" and int.from_bytes(
-                            header[12:], "little"
-                        ) == getattr(chip, "IMAGE_CHIP_ID", None):
+                        if (
+                            len(header) == 14
+                            and header[0] == 0xE9
+                            and int.from_bytes(header[12:], "little")
+                            == getattr(chip, "IMAGE_CHIP_ID", None)
+                        ):
                             flash = {
                                 "chipFamily": chip.CHIP_NAME,
                                 "file": filename,

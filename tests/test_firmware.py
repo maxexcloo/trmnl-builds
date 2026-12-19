@@ -145,6 +145,8 @@ class FirmwareTests(unittest.TestCase):
                     "flash"
                 ]
                 self.assertEqual(flash and flash["chipFamily"], expected)
+                if expected:
+                    self.assertEqual(flash["file"], "hardware-full-flash.bin")
 
     def test_plan_selects_release_and_latest_marker(self):
         upstream = [
@@ -381,6 +383,16 @@ class FirmwareTests(unittest.TestCase):
         ):
             catalogue.main()
 
+    def test_failure_never_packages_leftover_binaries(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
+            build = Path("upstream/.pio/build/hardware")
+            build.mkdir(parents=True)
+            (build / "firmware.bin").write_bytes(b"stale")
+            firmware.pack("hardware", "failure", "hardware")
+            result = json.loads(Path("results/hardware/result.json").read_text())
+            self.assertEqual(result["files"], [])
+            self.assertEqual(list(Path("results").rglob("*.bin")), [])
+
     def _downloadable_release(self, tag, binary, target="hardware"):
         name = f"{target}-full-flash.bin"
         manifest = {
@@ -413,30 +425,6 @@ class FirmwareTests(unittest.TestCase):
             ],
         }
         return manifest, release
-
-    def test_full_flash_chip_comes_from_image_header(self):
-        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
-            build = Path("upstream/.pio/build/hardware")
-            build.mkdir(parents=True)
-            (build / "firmware.bin").write_bytes(b"application")
-            image = bytearray(24)
-            image[0] = 0xE9
-            image[12] = 9
-            (build / "merged_firmware.bin").write_bytes(image)
-            firmware.pack("hardware", "success", "hardware")
-            result = json.loads(Path("results/hardware/result.json").read_text())
-            self.assertEqual(result["flash"]["chipFamily"], "ESP32-S3")
-            self.assertEqual(result["flash"]["file"], "hardware-full-flash.bin")
-
-    def test_failure_never_packages_leftover_binaries(self):
-        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
-            build = Path("upstream/.pio/build/hardware")
-            build.mkdir(parents=True)
-            (build / "firmware.bin").write_bytes(b"stale")
-            firmware.pack("hardware", "failure", "hardware")
-            result = json.loads(Path("results/hardware/result.json").read_text())
-            self.assertEqual(result["files"], [])
-            self.assertEqual(list(Path("results").rglob("*.bin")), [])
 
 
 if __name__ == "__main__":
