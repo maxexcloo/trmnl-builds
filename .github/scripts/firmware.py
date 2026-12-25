@@ -125,16 +125,21 @@ def publish_manifest(tag):
             )
         )
         current = json.loads(Path("manifest.json").read_text())
-        old_binaries, new_binaries = (
+        old_assets, new_assets = (
             {
                 item["name"]
                 for result in release["targets"]
                 for item in result["files"]
                 if item["name"].endswith(".bin")
             }
+            | {
+                f"{result['target']}-source.tar.gz"
+                for result in release["targets"]
+                if result.get("patched")
+            }
             for release in (previous, current)
         )
-        for name in sorted((old_binaries - new_binaries) & assets):
+        for name in sorted((old_assets - new_assets) & assets):
             run("gh", "release", "delete-asset", "--yes", "--", tag, name)
     run("gh", "release", "upload", "--clobber", "--", tag, "manifest.json")
 
@@ -156,10 +161,6 @@ def pack(target, outcome, name):
             if source.is_file():
                 filename = f"{name}-{kind}.bin"
                 data = source.read_bytes()
-                (destination / filename).write_bytes(data)
-                files.append(
-                    {"name": filename, "sha256": hashlib.sha256(data).hexdigest()}
-                )
                 # ESP image headers identify the chip, independent of target names.
                 # Upstream merged images start at offset zero, so each chip's
                 # bootloader sits at its own flash offset.
@@ -183,6 +184,15 @@ def pack(target, outcome, name):
                                 "size": len(data),
                             }
                             break
+                    if flash is None:
+                        print(
+                            f"::warning::Skipping {filename}: no valid ESP bootloader header found"
+                        )
+                        continue
+                (destination / filename).write_bytes(data)
+                files.append(
+                    {"name": filename, "sha256": hashlib.sha256(data).hexdigest()}
+                )
     (destination / "result.json").write_text(
         json.dumps(
             {

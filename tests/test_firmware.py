@@ -135,18 +135,29 @@ class FirmwareTests(unittest.TestCase):
                 self.subTest(expected=expected),
                 tempfile.TemporaryDirectory() as directory,
                 contextlib.chdir(directory),
+                contextlib.redirect_stdout(io.StringIO()),
             ):
                 build = Path("upstream/.pio/build/hardware")
                 build.mkdir(parents=True)
                 (build / "firmware.bin").write_bytes(b"application")
                 (build / "merged_firmware.bin").write_bytes(image)
                 firmware.pack("hardware", "success", "hardware")
-                flash = json.loads(Path("results/hardware/result.json").read_text())[
-                    "flash"
-                ]
+                result = json.loads(Path("results/hardware/result.json").read_text())
+                flash = result["flash"]
                 self.assertEqual(flash and flash["chipFamily"], expected)
                 if expected:
                     self.assertEqual(flash["file"], "hardware-full-flash.bin")
+                    self.assertTrue(
+                        Path("results/hardware/hardware-full-flash.bin").is_file()
+                    )
+                else:
+                    self.assertEqual(
+                        [item["name"] for item in result["files"]],
+                        ["hardware-application.bin"],
+                    )
+                    self.assertFalse(
+                        Path("results/hardware/hardware-full-flash.bin").exists()
+                    )
 
     def test_plan_selects_release_and_latest_marker(self):
         upstream = [
@@ -187,7 +198,7 @@ class FirmwareTests(unittest.TestCase):
                     ],
                 )
 
-    def test_publish_manifest_prunes_only_previously_declared_binaries(self):
+    def test_publish_manifest_prunes_only_previously_declared_assets(self):
         previous = {
             "targets": [
                 {
@@ -195,11 +206,13 @@ class FirmwareTests(unittest.TestCase):
                         {"name": "kept.bin"},
                         {"name": "obsolete.bin"},
                         {"name": "already-removed.bin"},
-                    ]
+                    ],
+                    "patched": True,
+                    "target": "obsolete-patched",
                 }
             ]
         }
-        current = {"targets": [{"files": [{"name": "kept.bin"}]}]}
+        current = {"targets": [{"files": [{"name": "kept.bin"}], "patched": False}]}
         with (
             tempfile.TemporaryDirectory() as directory,
             contextlib.chdir(directory),
@@ -207,8 +220,9 @@ class FirmwareTests(unittest.TestCase):
                 firmware,
                 "run",
                 side_effect=[
-                    "manifest.json\nkept.bin\nobsolete.bin\nother.bin",
+                    "manifest.json\nkept.bin\nobsolete.bin\nobsolete-patched-source.tar.gz\nupstream-source.tar.gz\nother.bin",
                     json.dumps(previous),
+                    "",
                     "",
                     "",
                 ],
@@ -220,6 +234,15 @@ class FirmwareTests(unittest.TestCase):
         self.assertEqual(
             run.call_args_list[2:],
             [
+                call(
+                    "gh",
+                    "release",
+                    "delete-asset",
+                    "--yes",
+                    "--",
+                    "v1",
+                    "obsolete-patched-source.tar.gz",
+                ),
                 call(
                     "gh", "release", "delete-asset", "--yes", "--", "v1", "obsolete.bin"
                 ),
