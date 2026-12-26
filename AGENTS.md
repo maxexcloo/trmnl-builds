@@ -8,7 +8,6 @@
 - Bump patch-embedded pioarduino platform URLs by hand: newer versions require PlatformIO Core 6.2.0, which breaks upstream's older platforms (`pyproject.toml` pins `platformio!=6.2.0`).
 - Keep firmware builds in read-only jobs and publishing in a separate job: upstream PlatformIO builds execute untrusted code.
 - Keep the Pages app build-free in `site/index.html`, loading ESP Web Tools from unpkg.
-- `catalogue.json` (`tag`, `targets[].status`, `files[].name`/`sha256`/`url`) and `<target>-application.bin` naming are consumed externally by LaraPaper (`maxexcloo/images`).
 
 ## Verification
 
