@@ -8,7 +8,10 @@ run = "sed -n '/<script type=\"module\">/,/<\\/script>/{//!p;}' site/index.html 
 # Operations
 [tasks.upload]
 description = "Push The Latest Firmware To Kuroshiro Panels"
-usage = 'arg "[panel]" help="Panel name (default: all panels)"'
+usage = '''
+arg "[panel]" help="Panel name (default: all panels)"
+flag "--check" help="List pending updates without uploading or installing them"
+'''
 run = '''
 python3 - <<'PY'
 import hashlib, json, os, sys, urllib.request, uuid
@@ -45,6 +48,9 @@ for panel in panels:
     if not model:
         print(f"{name}: skipped, no model reported yet")
         continue
+    if device["isMirrored"]:
+        print(f"{name}: skipped, mirrored panels get firmware from TRMNL")
+        continue
     if device["firmwareVersion"] == manifest["tag"].removeprefix("v"):
         print(f"{name}: skipped, already on {manifest['tag']}")
         continue
@@ -64,6 +70,9 @@ for panel in panels:
     version = f"{manifest['tag']}-{target['target']}"
     if device["pending"]["firmwarePush"] and device["targetFirmware"]["version"] == version:
         print(f"{name}: skipped, {version} already pending")
+        continue
+    if os.environ.get("usage_check") == "true":
+        print(f"{name}: {device['firmwareVersion']} → {version}")
         continue
     if version not in firmware:
         data = fetch(release + file["name"])
