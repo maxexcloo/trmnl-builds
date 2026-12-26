@@ -4,3 +4,74 @@ depends = ["check:base", "check:python", "check:site", "test:python"]
 
 [tasks."check:site"]
 run = "sed -n '/<script type=\"module\">/,/<\\/script>/{//!p;}' site/index.html | node --check --input-type=module"
+
+# Operations
+[tasks.upload]
+description = "Push The Latest Firmware To Kuroshiro Panels"
+usage = 'arg "[panel]" help="Panel name (default: all panels)"'
+run = '''
+python3 - <<'PY'
+import hashlib, json, os, sys, urllib.request, uuid
+
+api = os.environ["KUROSHIRO_URL"].rstrip("/") + "/api"
+release = "https://github.com/maxexcloo/trmnl-builds/releases/latest/download/"
+
+def fetch(url, body=None, content_type="application/json", method=None):
+    with urllib.request.urlopen(urllib.request.Request(url, body, {"Content-Type": content_type}, method=method)) as response:
+        return response.read()
+
+def upload(name, data, **fields):
+    mark = uuid.uuid4().hex
+    body = "".join(f'--{mark}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n' for key, value in fields.items())
+    body += f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+    return json.loads(fetch(f"{api}/firmware/upload", body.encode() + data + f"\r\n--{mark}--\r\n".encode(), f"multipart/form-data; boundary={mark}"))["id"]
+
+def suffix(name):
+    return name.rsplit("_", 1)[-1].lower()
+
+manifest = json.loads(fetch(release + "manifest.json"))
+wanted = os.environ.get("usage_panel")
+panels = [panel for panel in json.loads(fetch(f"{api}/devices")) if wanted in (None, panel["name"])]
+if not panels:
+    sys.exit(f"No panel named {wanted}" if wanted else "No panels found")
+firmware = {row["version"]: row["id"] for row in json.loads(fetch(f"{api}/firmware"))["firmware"]}
+
+# Device details hold the MAC address and API key, so never print them.
+failed = False
+for panel in panels:
+    name = panel["name"]
+    device = json.loads(fetch(f"{api}/devices/{panel['id']}"))
+    model = device["reported"]["model"]
+    if not model:
+        print(f"{name}: skipped, no model reported yet")
+        continue
+    if device["firmwareVersion"] == manifest["tag"].removeprefix("v"):
+        print(f"{name}: skipped, already on {manifest['tag']}")
+        continue
+    targets = [
+        (target, file)
+        for target in manifest["targets"]
+        if target["status"] == "success" and suffix(target["environment"]) == suffix(model)
+        for file in target["files"]
+        if file["name"] == f"{target['target']}-application.bin"
+    ]
+    environments = sorted({target["environment"] for target, _ in targets})
+    if len(environments) != 1:
+        print(f"{name}: failed, {model} matches {', '.join(environments) or 'no target'}", file=sys.stderr)
+        failed = True
+        continue
+    target, file = max(targets, key=lambda match: match[0]["patched"])
+    version = f"{manifest['tag']}-{target['target']}"
+    if device["pending"]["firmwarePush"] and device["targetFirmware"]["version"] == version:
+        print(f"{name}: skipped, {version} already pending")
+        continue
+    if version not in firmware:
+        data = fetch(release + file["name"])
+        if hashlib.sha256(data).hexdigest() != file["sha256"]:
+            sys.exit(f"{name}: checksum mismatch for {file['name']}")
+        firmware[version] = upload(file["name"], data, version=version, compatibleModels=json.dumps([device["deviceModel"]["name"]]))
+    fetch(f"{api}/devices/{panel['id']}", json.dumps({"targetFirmwareId": firmware[version], "updateFirmware": True}).encode(), method="PATCH")
+    print(f"{name}: {version} installs at the next poll")
+sys.exit(failed)
+PY
+'''

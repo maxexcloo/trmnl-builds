@@ -15,6 +15,9 @@ application-only OTA update to keep them. Downloads and checksums are in
 
 To rebuild a release, use **Actions → Firmware → Run Workflow** and enter its tag.
 
+To push the latest release to Kuroshiro panels, set `KUROSHIRO_URL` and run
+`mise run upload`, optionally followed by a panel name.
+
 ## Development
 
 Install the [shared Mise configuration](https://github.com/maxexcloo/dotfiles#shared-tools--tasks)
