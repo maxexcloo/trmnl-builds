@@ -19,6 +19,10 @@ To push the latest release to Kuroshiro panels, set `KUROSHIRO_URL` and run
 `mise run upload`, optionally followed by a panel name. Add `--check` to only
 list pending updates.
 
+Requests to `KUROSHIRO_URL` are unauthenticated. If Kuroshiro sits behind an auth
+proxy such as oauth2-proxy, use an internal or port-forwarded address that
+bypasses the proxy.
+
 ## Development
 
 Install the [shared Mise configuration](https://github.com/maxexcloo/dotfiles#shared-tools--tasks)

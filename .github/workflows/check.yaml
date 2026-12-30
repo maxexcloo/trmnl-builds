@@ -17,15 +17,6 @@ concurrency:
 jobs:
   check:
     name: Check
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Set Up Shared Tools & Tasks
-        uses: maxexcloo/dotfiles/.github/actions/mise@main
-        with:
-          tools: arbitre node oxfmt ruff uv
-      - name: Run Checks
-        run: mise run check
+    uses: maxexcloo/dotfiles/.github/workflows/reusable-check.yaml@main
+    with:
+      tools: ruff uv
