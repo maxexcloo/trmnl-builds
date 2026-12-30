@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -465,6 +466,36 @@ class FirmwareTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "SHA-256 mismatch"),
         ):
             catalogue.main()
+
+    def test_symlinked_patch_is_discovered_and_applied(self):
+        config = [["env:beta", [["board", "esp32"], ["build_flags", ["-DBOARD_BETA"]]]]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for target in ("alpha", "beta"):
+                (root / target).mkdir()
+            (root / "alpha/0001-fix.patch").write_text(
+                "--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n"
+            )
+            shared = root / "beta/0001-fix.patch"
+            shared.symlink_to("../alpha/0001-fix.patch")
+            path = root / "config.json"
+            path.write_text(json.dumps(config))
+            with (
+                patch.object(firmware, "PATCHES", root),
+                patch.object(firmware, "output") as output,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                firmware.discover(path)
+            self.assertIn(
+                {"name": "beta-patched", "patched": True, "target": "beta"},
+                json.loads(output.call_args.args[1]),
+            )
+            upstream = root / "upstream"
+            upstream.mkdir()
+            (upstream / "file").write_text("old\n")
+            subprocess.run(["git", "init", "-q", upstream], check=True)
+            subprocess.run(["git", "-C", upstream, "apply", shared], check=True)
+            self.assertEqual((upstream / "file").read_text(), "new\n")
 
     def test_failure_never_packages_leftover_binaries(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
