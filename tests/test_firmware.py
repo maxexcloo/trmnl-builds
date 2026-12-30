@@ -160,6 +160,43 @@ class FirmwareTests(unittest.TestCase):
                 },
             )
 
+    def test_manifest_fails_only_when_no_target_succeeded(self):
+        builds = [
+            {"name": name, "patched": False, "target": name}
+            for name in ("first", "second")
+        ]
+        for statuses, fails in [
+            (("success", "failure"), False),
+            (("failure", "failure"), True),
+            ((None, None), True),
+        ]:
+            with (
+                self.subTest(statuses=statuses),
+                tempfile.TemporaryDirectory() as directory,
+                contextlib.chdir(directory),
+                patch.dict(
+                    os.environ, GITHUB_REPOSITORY="owner/builds", GITHUB_RUN_ID="1"
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                for build, status in zip(builds, statuses, strict=True):
+                    if status:
+                        path = Path("results") / build["name"] / "result.json"
+                        path.parent.mkdir(parents=True)
+                        path.write_text(json.dumps({"files": [], "status": status}))
+                arguments = ("v1", "commit", "2026-10-01", json.dumps(builds))
+                if fails:
+                    with self.assertRaises(SystemExit) as error:
+                        firmware.manifest(*arguments)
+                    self.assertEqual(error.exception.code, 1)
+                    self.assertFalse(Path("manifest.json").exists())
+                else:
+                    firmware.manifest(*arguments)
+                    self.assertIn(
+                        "Failed targets: second", Path("release-notes.md").read_text()
+                    )
+                    self.assertTrue(Path("manifest.json").exists())
+
     def test_pack_finds_bootloader_at_each_chip_offset(self):
         # 24-byte image headers: magic byte, then the chip ID at byte 12.
         for padding, chip_id, expected in [

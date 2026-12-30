@@ -91,6 +91,10 @@ def load_results(builds):
 def manifest(tag, sha, published_at, builds):
     repo = os.environ["GITHUB_REPOSITORY"]
     results = load_results(builds)
+    # A published release stops scheduled runs retrying its tag.
+    if not any(result["status"] == "success" for result in results):
+        print("::error::No targets built successfully; not publishing a release")
+        sys.exit(1)
     manifest = {
         "commit": sha,
         "published_at": published_at,
