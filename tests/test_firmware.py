@@ -75,6 +75,43 @@ class FirmwareTests(unittest.TestCase):
                 ],
             )
 
+    def test_gate_fails_only_on_patched_failures_and_regressions(self):
+        previous = {
+            "tag": "v1",
+            "targets": [
+                {"status": "success", "target": "working"},
+                {"status": "failure", "target": "broken"},
+                {"status": "failure", "target": "broken-patched"},
+            ],
+        }
+        for name, patched, status, manifest, fails in [
+            ("working", False, "success", previous, False),
+            ("working", False, "failure", previous, True),
+            ("working", False, None, previous, True),
+            ("broken", False, "failure", previous, False),
+            ("new", False, "failure", previous, False),
+            ("working", False, "failure", None, False),
+            ("broken-patched", True, "success", previous, False),
+            ("broken-patched", True, "failure", previous, True),
+            ("broken-patched", True, "skipped", None, True),
+        ]:
+            with (
+                self.subTest(name=name, status=status, previous=bool(manifest)),
+                tempfile.TemporaryDirectory() as directory,
+                contextlib.chdir(directory),
+                contextlib.redirect_stdout(io.StringIO()),
+                patch.object(firmware, "previous_manifest", return_value=manifest),
+            ):
+                if status:
+                    path = Path("results") / name / "result.json"
+                    path.parent.mkdir(parents=True)
+                    path.write_text(json.dumps({"files": [], "status": status}))
+                builds = [{"name": name, "patched": patched, "target": name}]
+                with (
+                    self.assertRaises(SystemExit) if fails else contextlib.nullcontext()
+                ):
+                    firmware.gate("2026-10-02", json.dumps(builds))
+
     def test_manifest_keeps_original_and_patched_variants_separate(self):
         builds = [
             {"name": "hardware", "patched": False, "target": "hardware"},
@@ -197,6 +234,29 @@ class FirmwareTests(unittest.TestCase):
                         call("tag", expected),
                     ],
                 )
+
+    def test_previous_manifest_uses_nearest_earlier_published_release(self):
+        upstream = [
+            {"published_at": f"2026-10-0{i}", "tag_name": f"v{i}"} for i in range(1, 6)
+        ]
+        # v3 has no manifest, v4 is the tag being rebuilt and v5 is newer.
+        local = [
+            {
+                "assets": [{"name": "manifest.json"}] if tag != "v3" else [],
+                "tag_name": tag,
+            }
+            for tag in ("v1", "v2", "v3", "v4", "v5")
+        ]
+        for published_at, expected in [("2026-10-04", "v2"), ("2026-10-01", None)]:
+            with (
+                self.subTest(published_at=published_at),
+                patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
+                patch.object(firmware, "releases", side_effect=[local, upstream]),
+                patch.object(
+                    firmware, "run", side_effect=lambda *args: json.dumps(args[-1])
+                ),
+            ):
+                self.assertEqual(firmware.previous_manifest(published_at), expected)
 
     def test_publish_manifest_prunes_only_previously_declared_assets(self):
         previous = {
