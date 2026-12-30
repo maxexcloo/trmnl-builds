@@ -60,6 +60,7 @@ jobs:
         name: Set Up Shared Tools & Tasks
         uses: maxexcloo/dotfiles/.github/actions/mise@main
         with:
+          base-tools: false
           tools: uv
       - id: targets
         if: steps.plan.outputs.tag != ''
@@ -99,6 +100,7 @@ jobs:
       - name: Set Up Shared Tools & Tasks
         uses: maxexcloo/dotfiles/.github/actions/mise@main
         with:
+          base-tools: false
           tools: uv
       - if: matrix.patched
         name: Prepare Patched Variant

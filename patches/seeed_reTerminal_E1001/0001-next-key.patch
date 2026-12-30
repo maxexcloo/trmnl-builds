@@ -1,10 +1,11 @@
 Wake on the right white key (GPIO4) as well as the green button. Firmware reads
 only the green button, so the white key wake runs as a short press and fetches
-the next screen.
+the next screen. Shared with TRMNL_X_E1003, which has the same buttons and, despite
+its name, does not define BOARD_TRMNL_X.
 
 --- a/src/sleep_session.cpp
 +++ b/src/sleep_session.cpp
-@@ -118,7 +118,8 @@ static void enterSleep(bool keep_timer) {
+@@ -123,7 +123,8 @@ static void enterSleep(bool keep_timer) {
  #ifdef BOARD_TRMNL_X
    esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_INTERRUPT, 0);
  #else
