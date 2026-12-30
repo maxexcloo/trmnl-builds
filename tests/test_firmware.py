@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -74,6 +75,43 @@ class FirmwareTests(unittest.TestCase):
                     {"name": "beta", "patched": False, "target": "beta"},
                 ],
             )
+
+    def test_gate_fails_only_on_patched_failures_and_regressions(self):
+        previous = {
+            "tag": "v1",
+            "targets": [
+                {"status": "success", "target": "working"},
+                {"status": "failure", "target": "broken"},
+                {"status": "failure", "target": "broken-patched"},
+            ],
+        }
+        for name, patched, status, manifest, fails in [
+            ("working", False, "success", previous, False),
+            ("working", False, "failure", previous, True),
+            ("working", False, None, previous, True),
+            ("broken", False, "failure", previous, False),
+            ("new", False, "failure", previous, False),
+            ("working", False, "failure", None, False),
+            ("broken-patched", True, "success", previous, False),
+            ("broken-patched", True, "failure", previous, True),
+            ("broken-patched", True, "skipped", None, True),
+        ]:
+            with (
+                self.subTest(name=name, status=status, previous=bool(manifest)),
+                tempfile.TemporaryDirectory() as directory,
+                contextlib.chdir(directory),
+                contextlib.redirect_stdout(io.StringIO()),
+                patch.object(firmware, "previous_manifest", return_value=manifest),
+            ):
+                if status:
+                    path = Path("results") / name / "result.json"
+                    path.parent.mkdir(parents=True)
+                    path.write_text(json.dumps({"files": [], "status": status}))
+                builds = [{"name": name, "patched": patched, "target": name}]
+                with (
+                    self.assertRaises(SystemExit) if fails else contextlib.nullcontext()
+                ):
+                    firmware.gate("2026-10-02", json.dumps(builds))
 
     def test_manifest_keeps_original_and_patched_variants_separate(self):
         builds = [
@@ -197,6 +235,29 @@ class FirmwareTests(unittest.TestCase):
                         call("tag", expected),
                     ],
                 )
+
+    def test_previous_manifest_uses_nearest_earlier_published_release(self):
+        upstream = [
+            {"published_at": f"2026-10-0{i}", "tag_name": f"v{i}"} for i in range(1, 6)
+        ]
+        # v3 has no manifest, v4 is the tag being rebuilt and v5 is newer.
+        local = [
+            {
+                "assets": [{"name": "manifest.json"}] if tag != "v3" else [],
+                "tag_name": tag,
+            }
+            for tag in ("v1", "v2", "v3", "v4", "v5")
+        ]
+        for published_at, expected in [("2026-10-04", "v2"), ("2026-10-01", None)]:
+            with (
+                self.subTest(published_at=published_at),
+                patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
+                patch.object(firmware, "releases", side_effect=[local, upstream]),
+                patch.object(
+                    firmware, "run", side_effect=lambda *args: json.dumps(args[-1])
+                ),
+            ):
+                self.assertEqual(firmware.previous_manifest(published_at), expected)
 
     def test_publish_manifest_prunes_only_previously_declared_assets(self):
         previous = {
@@ -405,6 +466,36 @@ class FirmwareTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "SHA-256 mismatch"),
         ):
             catalogue.main()
+
+    def test_symlinked_patch_is_discovered_and_applied(self):
+        config = [["env:beta", [["board", "esp32"], ["build_flags", ["-DBOARD_BETA"]]]]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for target in ("alpha", "beta"):
+                (root / target).mkdir()
+            (root / "alpha/0001-fix.patch").write_text(
+                "--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new\n"
+            )
+            shared = root / "beta/0001-fix.patch"
+            shared.symlink_to("../alpha/0001-fix.patch")
+            path = root / "config.json"
+            path.write_text(json.dumps(config))
+            with (
+                patch.object(firmware, "PATCHES", root),
+                patch.object(firmware, "output") as output,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                firmware.discover(path)
+            self.assertIn(
+                {"name": "beta-patched", "patched": True, "target": "beta"},
+                json.loads(output.call_args.args[1]),
+            )
+            upstream = root / "upstream"
+            upstream.mkdir()
+            (upstream / "file").write_text("old\n")
+            subprocess.run(["git", "init", "-q", upstream], check=True)
+            subprocess.run(["git", "-C", upstream, "apply", shared], check=True)
+            self.assertEqual((upstream / "file").read_text(), "new\n")
 
     def test_failure_never_packages_leftover_binaries(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):

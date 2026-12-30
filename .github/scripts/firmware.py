@@ -46,8 +46,30 @@ def discover(path):
     output("builds", json.dumps(builds, separators=(",", ":")))
 
 
-def manifest(tag, sha, published_at, builds):
-    repo = os.environ["GITHUB_REPOSITORY"]
+def gate(published_at, builds):
+    previous = previous_manifest(published_at)
+    succeeded = {
+        result["target"]
+        for result in (previous or {"targets": []})["targets"]
+        if result["status"] == "success"
+    }
+    print("Comparing against", previous["tag"] if previous else "no earlier release")
+    blocking = []
+    for result in load_results(builds):
+        if result["status"] == "success":
+            continue
+        name = result["target"]
+        if result["patched"] or name in succeeded:
+            blocking.append(name)
+            reason = "patched variant" if result["patched"] else "regression"
+            print(f"::error::{name} failed to build ({reason})")
+        else:
+            print(f"::notice::{name} failed to build (expected, no earlier success)")
+    if blocking:
+        sys.exit(1)
+
+
+def load_results(builds):
     results = []
     for build in json.loads(builds):
         name = build["name"]
@@ -63,6 +85,12 @@ def manifest(tag, sha, published_at, builds):
             target=name,
         )
         results.append(result)
+    return results
+
+
+def manifest(tag, sha, published_at, builds):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    results = load_results(builds)
     manifest = {
         "commit": sha,
         "published_at": published_at,
@@ -94,6 +122,39 @@ def manifest(tag, sha, published_at, builds):
 def output(name, value):
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
         stream.write(f"{name}={value}\n")
+
+
+def previous_manifest(published_at):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    published = {
+        release["tag_name"]
+        for release in releases(repo)
+        if any(asset["name"] == "manifest.json" for asset in release["assets"])
+    }
+    # Order by upstream date: rebuilding an older tag changes local release dates.
+    earlier = [
+        release
+        for release in releases(UPSTREAM)
+        if release["published_at"] < published_at and release["tag_name"] in published
+    ]
+    if not earlier:
+        return None
+    tag = max(earlier, key=lambda release: release["published_at"])["tag_name"]
+    return json.loads(
+        run(
+            "gh",
+            "release",
+            "download",
+            "--repo",
+            repo,
+            "--pattern",
+            "manifest.json",
+            "-O",
+            "-",
+            "--",
+            tag,
+        )
+    )
 
 
 def publish_manifest(tag):
