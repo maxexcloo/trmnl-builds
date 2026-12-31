@@ -239,27 +239,27 @@ class FirmwareTests(unittest.TestCase):
             {"prerelease": False, "published_at": f"2026-10-0{i}", "tag_name": f"v{i}"}
             for i in range(1, 5)
         ]
-        for tag, published, expected, latest in [
+        for tag, complete, expected, latest in [
             ("", False, "v4", "true"),
             ("", True, "", "false"),
             ("v2", True, "v2", "false"),
             ("v4", True, "v4", "true"),
         ]:
             with (
-                self.subTest(tag=tag, published=published),
+                self.subTest(tag=tag, complete=complete),
                 patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
                 patch.object(firmware, "releases", return_value=upstream) as releases,
                 patch.object(
-                    firmware, "release_exists", return_value=published
-                ) as exists,
+                    firmware, "release_complete", return_value=complete
+                ) as lookup,
                 patch.object(firmware, "output") as output,
             ):
                 firmware.plan(tag)
                 releases.assert_called_once_with(firmware.UPSTREAM)
                 if tag:
-                    exists.assert_not_called()
+                    lookup.assert_not_called()
                 else:
-                    exists.assert_called_once_with("owner/builds", "v4")
+                    lookup.assert_called_once_with("owner/builds", "v4")
                 self.assertEqual(
                     output.call_args_list,
                     [
@@ -350,21 +350,53 @@ class FirmwareTests(unittest.TestCase):
             ],
         )
 
-    def test_release_lookup_distinguishes_missing_from_api_errors(self):
-        for status, code, expected in [(200, 0, True), (404, 1, False), (403, 1, None)]:
+    def test_plan_retries_existing_release_until_manifest_is_published(self):
+        upstream = [
+            {"prerelease": False, "published_at": "2026-10-01", "tag_name": "v1"}
+        ]
+        for assets, expected in [
+            (["a-application.bin"], "v1"),
+            (["a-application.bin", "manifest.json"], ""),
+        ]:
+            body = json.dumps({"assets": [{"name": name} for name in assets]})
             with (
-                self.subTest(status=status),
+                self.subTest(assets=assets),
+                patch.dict(os.environ, GITHUB_REPOSITORY="owner/builds"),
+                patch.object(firmware, "releases", return_value=upstream),
+                patch.object(firmware.subprocess, "run") as request,
+                patch.object(firmware, "output") as output,
+            ):
+                request.return_value = firmware.subprocess.CompletedProcess(
+                    [],
+                    0,
+                    stdout=f"HTTP/2.0 200 OK\nEtag: x\n\n{body}",
+                    stderr="",
+                )
+                firmware.plan()
+                self.assertIn(call("tag", expected), output.call_args_list)
+
+    def test_release_lookup_distinguishes_missing_from_api_errors(self):
+        complete = '{"assets": [{"name": "manifest.json"}]}'
+        for status, code, body, expected in [
+            (200, 0, complete, True),
+            (200, 0, '{"assets": []}', False),
+            (404, 1, "{}", False),
+            (403, 1, "{}", None),
+        ]:
+            with (
+                self.subTest(status=status, body=body),
                 patch.object(firmware.subprocess, "run") as request,
             ):
                 request.return_value = firmware.subprocess.CompletedProcess(
-                    [], code, stdout=f"HTTP/2.0 {status} Status\n", stderr=""
+                    [], code, stdout=f"HTTP/2.0 {status} Status\n\n{body}", stderr=""
                 )
                 if expected is None:
                     with self.assertRaisesRegex(RuntimeError, "403"):
-                        firmware.release_exists("owner/builds", "release/v1")
+                        firmware.release_complete("owner/builds", "release/v1")
                 else:
                     self.assertEqual(
-                        firmware.release_exists("owner/builds", "release/v1"), expected
+                        firmware.release_complete("owner/builds", "release/v1"),
+                        expected,
                     )
                 self.assertEqual(
                     request.call_args.args[0][-1],

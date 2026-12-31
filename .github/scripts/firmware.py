@@ -91,7 +91,7 @@ def load_results(builds):
 def manifest(tag, sha, published_at, builds):
     repo = os.environ["GITHUB_REPOSITORY"]
     results = load_results(builds)
-    # A published release stops scheduled runs retrying its tag.
+    # A published manifest stops scheduled runs retrying its tag.
     if not any(result["status"] == "success" for result in results):
         print("::error::No targets built successfully; not publishing a release")
         sys.exit(1)
@@ -269,16 +269,18 @@ def pack(target, outcome, name):
     )
 
 
-def release_exists(repo, tag):
+def release_complete(repo, tag):
     endpoint = f"repos/{repo}/releases/tags/{urllib.parse.quote(tag, safe='')}"
     response = subprocess.run(
-        ("gh", "api", "--include", "--silent", endpoint),
+        ("gh", "api", "--include", endpoint),
         capture_output=True,
         check=False,
         text=True,
     )
     if response.returncode == 0:
-        return True
+        # The manifest is uploaded last, so without it publishing did not finish.
+        release = json.loads(response.stdout.partition("\n\n")[2])
+        return any(asset["name"] == "manifest.json" for asset in release["assets"])
     status = response.stdout.partition("\n")[0]
     if status.split(maxsplit=2)[1:2] == ["404"]:
         return False
@@ -298,7 +300,7 @@ def plan(tag=""):
         selected = matches[0]
     else:
         selected = upstream[-1] if upstream else None
-        if selected and release_exists(
+        if selected and release_complete(
             os.environ["GITHUB_REPOSITORY"], selected["tag_name"]
         ):
             selected = None
